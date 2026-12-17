@@ -106,7 +106,6 @@ jobs:
         if: failure()
         shell: bash
         run: |
-        run: |
           set -u
           annotate() {
             title="$1"; text="$2"
