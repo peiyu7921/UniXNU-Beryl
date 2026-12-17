@@ -1,0 +1,42 @@
+version = 1
+
+[boot]
+timeout = 10
+default = "xnu"
+rotate = 0
+
+[ui]
+title = "UniXNU / Legion Y900 11"
+
+[kits]
+autoload = false
+
+[[driver]]
+path = "Drivers/SampleDriver.efi"
+args = "beryl-uefi-stage"
+connect = false
+
+[[entry]]
+id = "xnu"
+title = "UniXNU single-core early boot"
+type = "xnu"
+path = "Payloads/kernel.macho"
+args = "-v beryl-earlyboot=1 kt_fixed_zones=120"
+
+[[entry]]
+id = "hello"
+title = "UEFI payload test (returns to menu)"
+type = "efi"
+path = "Payloads/HelloPayload.efi"
+args = "driver var pause"
+
+[[entry.variable]]
+guid = "F50548AC-B469-47C6-89EA-C1738B812165"
+name = "UniXNUTest"
+value = "beryl-uefi-payload"
+
+[[entry]]
+id = "exit"
+title = "Return to firmware diagnostics"
+type = "action"
+action = "exit"

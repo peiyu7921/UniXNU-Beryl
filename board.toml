@@ -1,0 +1,69 @@
+[board]
+name = "beryl"
+soc = "MT6991"
+description = "Legion Y900 11 — single-core XNU early boot"
+kit = "Beryl"
+
+[firmware]
+config = "beryl"
+dsc = "Platforms/Lenovo/berylPkg/beryl.dsc"
+fd = "Build/berylPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+unixnu_commit = "eeb1a1f24cd0f2133b45eb831cfbac1e0091edc7"
+uefi_commit = "7fd1759281f285050c860ac996f385a8150a3cf1"
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Mu_Basecore", "Silicium-ACPI"]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = [
+  "{uefi}/Platforms/Xiaomi", "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/MediaTek", "{uefi}/Silicon/Silicium", "{uefi}/Silicium-ACPI",
+  "{uefi}/Silicium-ACPI/Platforms/Xiaomi", "{uefi}/Silicium-ACPI/Silicon/MediaTek",
+  "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}",
+]
+
+[firmware.defines]
+DEVICE_MODEL = "beryl"
+
+[bootimg.image]
+header_version = 4
+# Use scripts/build-firmware.sh for the reviewed legacy-LZ4/custom shim path.
+# The generic UniXNU bootimg command currently assumes gzip and BootShim.S.
+
+[kernel]
+defconfig = "beryl_defconfig"
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "build-libpthread-kernel.py",
+  "build-mockfs-fixture.py",
+  "build-beryl-xnu-platform.py",
+]
+
+[payload]
+volume = "BERYL-XNU"
+size_mib = 24
+loader = "firmware"
+title = "Beryl single-core XNU early boot"
+dram_size = "0x200000000"
+timeout = 10
+# Qualified with the source-only kernel's typed-allocation metadata. The
+# upstream default exceeds kalloc's 32-zone per-size scratch array here.
+kernel_args = ["-v", "beryl-earlyboot=1", "kt_fixed_zones=120"]
+
+[payload.adt]
+tool = "scripts/make-beryl-adt.py"
+cpu_regs = "0"
+psci_method = "smc"
+
+# Target iPadOS restore image (same iPad target the sheng port uses).
+[ipsw]
+url = "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
+product = "iPad7,1"
+version = "17.7.11"
+build = "21H461"
+device_class = "j120ap"
+chip_id = 0x8011
+board_id = 12
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+[ipsw.sha256]
+"044-76040-038.dmg" = "3f99b859c9728379110b66657c7b15285bcb1925ad8b5726542e2cdcf8b1028d"
+"044-76034-038.dmg" = "b4908cde41d23e6bc05e6af51a2c9eeb00cf0f863a6a18b1600c96a3fd70414f"

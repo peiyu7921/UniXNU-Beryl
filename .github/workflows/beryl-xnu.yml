@@ -1,0 +1,303 @@
+name: Beryl source XNU
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/beryl-xnu.yml'
+      - 'board.toml'
+      - 'configs/**'
+      - 'drivers/**'
+      - 'package/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'README.md'
+  workflow_dispatch:
+    inputs:
+      validation_profile:
+        description: Qualification target (PID1 work is paused by default)
+        type: choice
+        options: [reset-qualification, pid1]
+        default: reset-qualification
+      auto_fastboot:
+        description: Arm the default one-shot bootloader recovery watchdog
+        type: boolean
+        required: true
+        default: true
+      fastboot_timeout_seconds:
+        description: Host wait deadline for the device to enumerate fastboot (not the device watchdog)
+        type: number
+        required: true
+        default: 120
+      watchdog_timeout_seconds:
+        description: MT6991 single-shot watchdog interval, from 2 to 31 seconds
+        type: number
+        required: true
+        default: 31
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beryl-xnu-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      UNIXNU_OUT: ${{ github.workspace }}/UniXNU/out
+      JOBS: '4'
+      VALIDATION_PROFILE: ${{ inputs.validation_profile || 'reset-qualification' }}
+    steps:
+      - name: Checkout device repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: UniXNU-Beryl
+          persist-credentials: false
+
+      - name: Resolve pinned source revisions
+        id: pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$GITHUB_WORKSPACE/UniXNU-Beryl/board.toml" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys, tomllib
+          with open(sys.argv[1], "rb") as source:
+              firmware = tomllib.load(source).get("firmware", {})
+          for key in ("unixnu_commit", "uefi_commit"):
+              value = firmware.get(key, "")
+              if len(value) != 40 or any(ch not in "0123456789abcdef" for ch in value):
+                  raise SystemExit(f"board.toml firmware.{key} must pin a full lowercase commit")
+              print(f"{key}={value}")
+          PY
+
+      - name: Checkout generic UniXNU and pinned drivers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: localhosts-A/UniXNU
+          ref: ${{ steps.pins.outputs.unixnu_commit }}
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Test UniXNU build driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          python3 -m unittest discover -s tests/unixnu -v
+
+      - name: Select Xcode 26.6
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcode_version="$(xcodebuild -version)"
+          printf '%s\n' "$xcode_version"
+          grep -Fqx 'Xcode 26.6' <<< "$xcode_version"
+
+      - name: Install build and QEMU tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install cmake ninja unifdef llvm lld qemu
+          printf '%s\n' "$(brew --prefix llvm)/bin" "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+
+      - name: Test device runner and actual XNU entry instructions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s "$GITHUB_WORKSPACE/UniXNU-Beryl/tests" -v
+
+      - name: Fingerprint source graph and installed toolchain
+        id: cache_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/UniXNU-Beryl/scripts/kernel-cache-key.py" \
+            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
+            --device "$GITHUB_WORKSPACE/UniXNU-Beryl" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pinned feed and BaseTools cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.0.0
+        with:
+          path: UniXNU/out/feeds
+          key: beryl-feeds-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache_inputs.outputs.feeds }}
+
+      - name: Restore exact-input source kernel cache
+        id: kernel_cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.0.0
+        with:
+          path: |
+            UniXNU/out/beryl/tree/.cache
+            UniXNU/out/beryl/tree/build/xnu
+          key: beryl-kernel-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache_inputs.outputs.kernel }}
+
+      - name: Restore independent EFI package cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.0.0
+        with:
+          path: UniXNU/out/beryl/package
+          key: beryl-edk-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache_inputs.outputs.edk }}
+
+      - name: Select the Beryl source-only profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          ./unixnu defconfig -D "$GITHUB_WORKSPACE/UniXNU-Beryl" beryl_defconfig
+
+      - name: Build and validate source-only XNU
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KERNEL_CACHE_HIT: ${{ steps.kernel_cache.outputs.cache-hit }}
+          KERNEL_INPUT_KEY: ${{ steps.cache_inputs.outputs.kernel }}
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          cache_script="$GITHUB_WORKSPACE/UniXNU-Beryl/scripts/source-kernel-cache.py"
+          if [[ "$KERNEL_CACHE_HIT" == true ]] && \
+              python3 "$cache_script" verify --tree "$UNIXNU_OUT/beryl/tree" --key "$KERNEL_INPUT_KEY"; then
+            echo "Reusing SHA-256-verified source XNU for identical sources and toolchain; QEMU validation follows."
+          else
+            ./unixnu build kernel --source-only -D "$GITHUB_WORKSPACE/UniXNU-Beryl" -j "$JOBS"
+            python3 "$cache_script" record --tree "$UNIXNU_OUT/beryl/tree" --key "$KERNEL_INPUT_KEY"
+          fi
+
+      - name: Show XNU build diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          set -u
+          for log in "$UNIXNU_OUT"/beryl/logs/kernel-bootstrap.log "$UNIXNU_OUT"/beryl/logs/archive-*.log "$UNIXNU_OUT"/beryl/logs/kernel.log; do
+            [[ -f "$log" ]] || continue
+            printf '\n===== %s (last 100 lines) =====\n' "$log"
+            tail -n 100 "$log"
+          done
+
+      - name: Build UniXNU package and locate pinned Mu BaseCore
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          ./unixnu build package -D "$GITHUB_WORKSPACE/UniXNU-Beryl" -j "$JOBS"
+          EDK2=$(find "$UNIXNU_OUT/feeds" -maxdepth 1 -type d -name 'mu_basecore-*' -print -quit)
+          test -n "$EDK2"
+          echo "UNIXNU_EDK2=$EDK2" >> "$GITHUB_ENV"
+
+      - name: Build DarwinBoot
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          bash scripts/build-darwinboot.sh
+
+      - name: Test UniXNU to DarwinBoot handoff fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          python3 scripts/test-darwinboot.py \
+            --uefi-efi "$UNIXNU_OUT/beryl/package/Build/Out/AARCH64-DEBUG/UniXNU.efi"
+
+      - name: Build the owned static PID1 and explicit test trust cache
+        if: env.VALIDATION_PROFILE == 'pid1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/UniXNU/scripts/build-native-user-fixture.py" \
+            --source "$GITHUB_WORKSPACE/UniXNU-Beryl/drivers/BerylBootLog/pid1.S" \
+            --output "$RUNNER_TEMP/beryl-pid1-fixture"
+          python3 "$GITHUB_WORKSPACE/UniXNU/scripts/build-native-user-fixture.py" \
+            --source "$GITHUB_WORKSPACE/UniXNU-Beryl/drivers/BerylBootLog/pid1.S" \
+            --entitlements "$GITHUB_WORKSPACE/UniXNU-Beryl/drivers/BerylBootLog/negative-entitlements.plist" \
+            --output "$RUNNER_TEMP/beryl-pid1-entitlement-negative"
+
+      - name: Test one-core DarwinBoot to source XNU handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/UniXNU-Beryl/scripts/test-beryl-xnu-qemu.py" \
+            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
+            --kernel "$UNIXNU_OUT/beryl/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf" \
+            --uefi-efi "$UNIXNU_OUT/beryl/package/Build/Out/AARCH64-DEBUG/UniXNU.efi" \
+            --output-dir "$RUNNER_TEMP/beryl-xnu-qemu"
+
+      - name: Test readonly RAM root, real PID1 syscalls and 30-second heartbeats
+        if: env.VALIDATION_PROFILE == 'pid1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/UniXNU-Beryl/scripts/test-beryl-pid1-qemu.py" \
+            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
+            --kernel "$UNIXNU_OUT/beryl/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf" \
+            --uefi-efi "$UNIXNU_OUT/beryl/package/Build/Out/AARCH64-DEBUG/UniXNU.efi" \
+            --fixture "$RUNNER_TEMP/beryl-pid1-fixture" \
+            --entitlement-negative-fixture "$RUNNER_TEMP/beryl-pid1-entitlement-negative" \
+            --output-dir "$RUNNER_TEMP/beryl-xnu-qemu/pid1"
+
+      - name: Upload bounded QEMU diagnostics after failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beryl-xnu-qemu-diagnostics
+          path: ${{ runner.temp }}/beryl-xnu-qemu
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Validate and stage the one-day kernel artifact
+        id: artifact
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_AUTO_FASTBOOT: ${{ inputs.auto_fastboot }}
+          DISPATCH_FASTBOOT_TIMEOUT: ${{ inputs.fastboot_timeout_seconds }}
+          DISPATCH_WATCHDOG_TIMEOUT: ${{ inputs.watchdog_timeout_seconds }}
+        run: |
+          set -euo pipefail
+          auto=true
+          host_timeout=120
+          watchdog_timeout=31
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            auto=${DISPATCH_AUTO_FASTBOOT:-true}
+            host_timeout=${DISPATCH_FASTBOOT_TIMEOUT:-120}
+            watchdog_timeout=${DISPATCH_WATCHDOG_TIMEOUT:-31}
+          fi
+          profile_args=()
+          if [[ "$VALIDATION_PROFILE" == reset-qualification ]]; then
+            auto=false
+            host_timeout=120
+            profile_args+=(--reset-qualification)
+          elif [[ "$VALIDATION_PROFILE" == pid1 ]]; then
+            profile_args+=(--pid1-directory "$RUNNER_TEMP/beryl-pid1-fixture")
+          else
+            echo "Unsupported validation profile" >&2
+            exit 2
+          fi
+          [[ "$auto" == true || "$auto" == false ]]
+          [[ "$watchdog_timeout" =~ ^[0-9]+$ ]] && (( watchdog_timeout >= 2 && watchdog_timeout <= 31 ))
+          [[ "$host_timeout" =~ ^[0-9]+$ ]] && (( host_timeout >= watchdog_timeout + 30 && host_timeout <= 600 ))
+          python3 "$GITHUB_WORKSPACE/UniXNU-Beryl/scripts/make-kernel-artifact.py" \
+            --kernel "$UNIXNU_OUT/beryl/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf" \
+            --output-dir "$RUNNER_TEMP/public-artifact" \
+            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
+            --device-repo "$GITHUB_WORKSPACE/UniXNU-Beryl" \
+            "${profile_args[@]}" \
+            --auto-fastboot "$auto" \
+            --fastboot-timeout-seconds "$host_timeout" \
+            --watchdog-timeout-seconds "$watchdog_timeout"
+
+      - name: Upload source-only XNU for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beryl-xnu-source
+          path: |
+            ${{ runner.temp }}/public-artifact/kernel.macho
+            ${{ runner.temp }}/public-artifact/manifest.json
+            ${{ runner.temp }}/public-artifact/pid1.macho
+            ${{ runner.temp }}/public-artifact/pid1.trustcache
+          if-no-files-found: error
+          retention-days: 1

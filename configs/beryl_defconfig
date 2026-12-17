@@ -1,0 +1,18 @@
+# Source-only Beryl profile with an owned minimal RAM-root test, no Apple userland.
+CONFIG_XNU_BUILD_ARCHIVES=y
+CONFIG_XNU_SOURCE_CORECRYPTO14=y
+CONFIG_XNU_SOURCE_PTHREAD=y
+CONFIG_XNU_SOURCE_MOCKFS=y
+CONFIG_XNU_SOURCE_ENTITLEMENT_FREE=y
+# The BCM2837 source development profile has no Image4/AMFI provider. Keep its
+# original runtime selection; a supplied own TC is a loader input, not proof of
+# a functioning Apple trust runtime. Enabling it panics before platform start.
+# CONFIG_XNU_TRUST_CACHE_RUNTIME is not set
+CONFIG_XNU_ARM_DT_PLATFORM=y
+CONFIG_XNU_ARMCPU=y
+CONFIG_XNU_NATIVE_ARCH_TIMER=y
+# MT6991 and the QEMU A710 implement PAN; copyin/copyout must bracket access.
+CONFIG_XNU_NATIVE_PAN=y
+CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/beryl-xnu-platform/libBerylBootLog.a"
+CONFIG_XNU_EXTRA_KERNEL_ARCHIVE_DEPENDENCIES="{tree}/build/beryl-xnu-platform/libBerylBootLog.a"
