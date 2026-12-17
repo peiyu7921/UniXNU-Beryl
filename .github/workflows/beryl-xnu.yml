@@ -96,6 +96,11 @@ jobs:
 
       - name: Build and validate source-only XNU
         shell: bash
+        env:
+          # prepare-xnu-source.py fetches Apple's omitted headers through api.github.com; anonymous
+          # runner requests hit the per-address quota (HTTP 403), the job token lifts it.
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           cd "$GITHUB_WORKSPACE/UniXNU"
