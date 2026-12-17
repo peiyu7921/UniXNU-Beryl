@@ -97,19 +97,32 @@ jobs:
       - name: Build and validate source-only XNU
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cd "$GITHUB_WORKSPACE/UniXNU"
-          ./unixnu build kernel --source-only -D "$GITHUB_WORKSPACE/UniXNU-Beryl" -j "$JOBS"
+          ./unixnu build kernel --source-only -D "$GITHUB_WORKSPACE/UniXNU-Beryl" -j "$JOBS" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          exit "${PIPESTATUS[0]}"
 
       - name: Show XNU build diagnostics on failure
         if: failure()
         shell: bash
         run: |
+        run: |
           set -u
+          annotate() {
+            title="$1"; text="$2"
+            body="$(printf '%s\n' "$text" | tail -n 40 | tail -c 2500 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=${title}::${body%\%0A}"
+          }
+          if [ -f "$RUNNER_TEMP/build.log" ]; then
+            printf '\n===== build.log (last 60 lines) =====\n'
+            tail -n 60 "$RUNNER_TEMP/build.log"
+            annotate "build.log tail" "$(tail -n 40 "$RUNNER_TEMP/build.log" 2>/dev/null)"
+          fi
           for log in "$GITHUB_WORKSPACE"/UniXNU/out/beryl/logs/*.log; do
             [ -f "$log" ] || continue
             printf '\n===== %s (last 60 lines) =====\n' "$log"
             tail -n 60 "$log"
+            annotate "$(basename "$log") tail" "$(tail -n 25 "$log" 2>/dev/null)"
           done
 
       - name: Stage kernel artifact
