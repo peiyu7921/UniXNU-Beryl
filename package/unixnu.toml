@@ -1,7 +1,7 @@
 version = 1
 
 [boot]
-timeout = 10
+timeout = 1
 default = "xnu"
 rotate = 0
 

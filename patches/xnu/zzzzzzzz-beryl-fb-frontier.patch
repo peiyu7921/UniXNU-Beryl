@@ -72,7 +72,7 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -13,12 +13,182 @@
+@@ -13,12 +13,199 @@
  void beryl_bootstrap_log_end(void);
  void beryl_bootstrap_stage(const char *message);
  void beryl_bootstrap_value(const char *label, unsigned long value);
@@ -252,9 +252,65 @@
      unsigned long daif;
      __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3" : "=r" (daif) :: "memory");
 +    beryl_fb_text(message);
++    /*
++     * TEMP: keep the startup enter/return instrument spam out of the persistent
++     * ring and out of the pstore mirror; only the breadcrumbs matter.
++     */
++    {
++        static const char beryl_spam_prefix[] = "BERYL:E startup ";
++        unsigned int beryl_spam = 1;
++        for (unsigned int si = 0; si < 15U; si++) {
++            if (message[si] != beryl_spam_prefix[si]) {
++                beryl_spam = 0;
++                break;
++            }
++        }
++        if (beryl_spam) {
++            goto out;
++        }
++    }
      const unsigned long base = beryl_bootstrap_console;
      if (!base) {
          goto out;
+@@ -45,6 +232,38 @@
+     header[1] = start + length;
+     header[2] = start + length;
+     __asm__ volatile("dsb sy" ::: "memory");
++    /*
++     * TEMP XNU bring-up probe (remove when no longer needed): mirror the tail of
++     * this console ring into the last Linux ramoops dmesg record zone
++     * (PA 0xAEC0E000, 4096-byte persistent_ram zone inside the same 2 MiB block)
++     * using the exact format fs/pstore/ram.c expects: persistent_ram header
++     * {sig, start, size} plus a "====<sec>.<usec>-c\n" kmsg header. The UEFI SEC
++     * code and the LK fastboot path both rewrite the console zone at 0xAEC0F000,
++     * but never this record zone, so a later Android boot can expose the early
++     * XNU log as /sys/fs/pstore/dmesg-ramoops-14.
++     */
++    {
++        const unsigned long record = base - 0x1000UL;
++        volatile unsigned int *record_header = (volatile unsigned int *)record;
++        volatile unsigned char *record_data = (volatile unsigned char *)(record + 12UL);
++        static const char kmsg_header[] = "====1700000000.000000-c\n";
++        const unsigned int kmsg_length = 24U;
++        const unsigned int payload_capacity = 4096U - 12U - 24U;
++        const unsigned int total = start + length;
++        const unsigned int keep = total > payload_capacity ? payload_capacity : total;
++        const volatile unsigned char *source = (const volatile unsigned char *)(base + 12UL);
++        for (unsigned int index = 0; index < kmsg_length; index++) {
++            record_data[index] = (unsigned char)kmsg_header[index];
++        }
++        for (unsigned int index = 0; index < keep; index++) {
++            record_data[kmsg_length + index] = source[total - keep + index];
++        }
++        __asm__ volatile("dsb sy" ::: "memory");
++        record_header[0] = 0x43474244U;
++        record_header[1] = 0U;
++        record_header[2] = kmsg_length + keep;
++        __asm__ volatile("dsb sy" ::: "memory");
++    }
+ out:
+     __asm__ volatile("msr daif, %0" :: "r" (daif) : "memory");
+ }
 --- a/osfmk/arm64/arm_vm_init.c
 +++ b/osfmk/arm64/arm_vm_init.c
 @@ -1821,6 +1821,10 @@
