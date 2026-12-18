@@ -72,7 +72,15 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -19,6 +19,32 @@
+@@ -13,12 +13,46 @@
+ void beryl_bootstrap_log_end(void);
+ void beryl_bootstrap_stage(const char *message);
+ void beryl_bootstrap_value(const char *label, unsigned long value);
++extern volatile unsigned long beryl_fb_alias;
++extern volatile unsigned long beryl_fb_use_alias;
+ 
+ void
+ beryl_bootstrap_log(const char *message)
  {
      unsigned long daif;
      __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3" : "=r" (daif) :: "memory");
@@ -93,15 +101,70 @@
 +            row = 1700UL + (unsigned long)slot * 16UL;
 +        }
 +        if (row != 0) {
-+            /* TEMP framebuffer band (12 rows tall): Cxx -> 2100+slot*16, Vxx -> 1700+slot*16. */
-+            volatile unsigned int *band = (volatile unsigned int *)
-+                (0xF8F70000UL + row * 15360UL);
-+            for (unsigned int word = 0; word < 12U * 3840U; word++) {
-+                band[word] = 0xFFFF00FFU;
++            const unsigned long pa = 0xF8F70000UL + row * 15360UL;
++            volatile unsigned int *band = 0;
++            if (!beryl_fb_use_alias) {
++                band = (volatile unsigned int *)pa;
++            } else if (beryl_fb_alias != 0 && pa >= 0xFAA00000UL && pa < 0xFB400000UL) {
++                band = (volatile unsigned int *)(beryl_fb_alias + (pa - 0xFAA00000UL));
 +            }
-+            __asm__ volatile("dsb sy" ::: "memory");
++            if (band != 0) {
++                for (unsigned int word = 0; word < 12U * 3840U; word++) {
++                    band[word] = 0xFFFF00FFU;
++                }
++                __asm__ volatile("dsb sy" ::: "memory");
++            }
 +        }
 +    }
      const unsigned long base = beryl_bootstrap_console;
      if (!base) {
          goto out;
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -1821,6 +1821,10 @@
+ extern void beryl_bootstrap_log(const char *message);
+ extern void beryl_bootstrap_log_end(void);
+ 
++/* TEMP framebuffer alias for bands after TTBR0 is removed. */
++volatile unsigned long beryl_fb_alias = 0;
++volatile unsigned long beryl_fb_use_alias = 0;
++
+ /* BERYL_FINAL_CONSOLE_MAP_BEGIN
+  * Reserve two empty 4 KiB-granule L2 blocks in the low-globals/kernel gap.
+  * This follows the earlier ios-sweet final-console mapping approach, with
+@@ -1854,8 +1858,11 @@
+ 	}
+ 	tt_entry_t *table = (tt_entry_t *)phystokv(table_pa);
+ 	unsigned int index = (va & ARM_TT_L2_INDEX_MASK) >> ARM_TT_L2_SHIFT;
+-	if (index + 1 >= ARM_PGBYTES / sizeof(tt_entry_t) ||
+-	    table[index] != ARM_TTE_EMPTY || table[index + 1] != ARM_TTE_EMPTY) {
++	if (index + 6 >= ARM_PGBYTES / sizeof(tt_entry_t) ||
++	    table[index] != ARM_TTE_EMPTY || table[index + 1] != ARM_TTE_EMPTY ||
++	    table[index + 2] != ARM_TTE_EMPTY || table[index + 3] != ARM_TTE_EMPTY ||
++	    table[index + 4] != ARM_TTE_EMPTY || table[index + 5] != ARM_TTE_EMPTY ||
++	    table[index + 6] != ARM_TTE_EMPTY) {
+ 		goto unavailable;
+ 	}
+ 	const tt_entry_t flags = ARM_TTE_VALID | ARM_TTE_TYPE_BLOCK |
+@@ -1864,6 +1871,13 @@
+ 	    ARM_TTE_BLOCK_AF | ARM_TTE_BLOCK_PNX | ARM_TTE_BLOCK_NX;
+ 	table[index] = 0xAEC00000ULL | flags;
+ 	table[index + 1] = 0xAEE00000ULL | flags;
++	/* TEMP framebuffer alias: PA 0xFAA00000..0xFB400000 (panel rows ~1814..2512). */
++	table[index + 2] = 0xFAA00000ULL | flags;
++	table[index + 3] = 0xFAC00000ULL | flags;
++	table[index + 4] = 0xFAE00000ULL | flags;
++	table[index + 5] = 0xFB000000ULL | flags;
++	table[index + 6] = 0xFB200000ULL | flags;
++	beryl_fb_alias = va + 2 * ARM_TT_L2_SIZE;
+ 	__asm__ volatile("dsb ishst" ::: "memory");
+ 	return va + 0xF000;
+ unavailable:
+@@ -2227,6 +2241,7 @@
+ #endif
+ 
+ 	set_mmu_ttb(invalid_ttep & TTBR_BADDR_MASK);
++	beryl_fb_use_alias = 1;
+ 
+ 	flush_mmu_tlb();
+ 	beryl_bootstrap_log("BERYL:V9 TTBR0 removed; TLB flushed\n");
