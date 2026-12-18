@@ -123,7 +123,7 @@
 +		orr w12, w12, w15
 +		cbnz w12, 993f
 +		ldr w12, [x16, #32]
-+		cmp w12, #12
++		cmp w12, #13
 +		b.ne 991f
 +		ldr w12, [x16, #36]
 +		movz w15, #0x6978
@@ -132,12 +132,12 @@
 +		b.ne 991f
 +		ldr w12, [x16, #40]
 +		movz w15, #0x696d
-+		movk w15, #0x642c, lsl #16
++		movk w15, #0x622c, lsl #16
 +		cmp w12, w15
 +		b.ne 991f
 +		ldr w12, [x16, #44]
-+		movz w15, #0x6c61
-+		movk w15, #0x0069, lsl #16
++		movz w15, #0x7265
++		movk w15, #0x6c79, lsl #16
 +		cmp w12, w15
 +		b.eq 994f
 +		b 991f
