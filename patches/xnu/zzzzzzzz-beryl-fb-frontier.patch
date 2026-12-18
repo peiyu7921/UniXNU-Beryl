@@ -72,7 +72,7 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -13,12 +13,199 @@
+@@ -13,12 +13,215 @@
  void beryl_bootstrap_log_end(void);
  void beryl_bootstrap_stage(const char *message);
  void beryl_bootstrap_value(const char *label, unsigned long value);
@@ -252,6 +252,22 @@
      unsigned long daif;
      __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3" : "=r" (daif) :: "memory");
 +    beryl_fb_text(message);
++    /* TEMP: one-shot visible state of the persistent ring sink. */
++    {
++        static unsigned int beryl_diag_state = 0;
++        if (beryl_diag_state == 0U) {
++            if (beryl_bootstrap_console == 0UL) {
++                beryl_diag_state = 1U;
++                beryl_fb_text("BERYL:Z base-is-zero\n");
++            } else {
++                volatile unsigned int *dh = (volatile unsigned int *)beryl_bootstrap_console;
++                if (dh[0] != 0x43474244U || dh[1] != dh[2] || dh[1] > 0x200000U - 12U) {
++                    beryl_diag_state = 1U;
++                    beryl_fb_text("BERYL:Z ring-header-rejected\n");
++                }
++            }
++        }
++    }
 +    /*
 +     * TEMP: keep the startup enter/return instrument spam out of the persistent
 +     * ring and out of the pstore mirror; only the breadcrumbs matter.
@@ -272,7 +288,7 @@
      const unsigned long base = beryl_bootstrap_console;
      if (!base) {
          goto out;
-@@ -45,6 +232,38 @@
+@@ -45,6 +248,45 @@
      header[1] = start + length;
      header[2] = start + length;
      __asm__ volatile("dsb sy" ::: "memory");
@@ -307,6 +323,13 @@
 +        record_header[1] = 0U;
 +        record_header[2] = kmsg_length + keep;
 +        __asm__ volatile("dsb sy" ::: "memory");
++        {
++            static unsigned int beryl_diag_mirror = 0;
++            if (beryl_diag_mirror == 0U) {
++                beryl_diag_mirror = 1U;
++                beryl_fb_text("BERYL:Z mirror-written\n");
++            }
++        }
 +    }
  out:
      __asm__ volatile("msr daif, %0" :: "r" (daif) : "memory");
