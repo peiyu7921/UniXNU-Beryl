@@ -9,22 +9,6 @@
 +		 * guard. Preserve all bootstrap live registers, including x0. These
 +		 * markers stop before MMU enable: ramoops is outside bootstrap maps. */
 +		.macro beryl_early_mark stage
-+		/* FRAMEBUFFER CHECKPOINT BAND: stage N paints a full-width magenta band at
-+		 * rows 500 + N*32 of the beryl panel (0xF8F70000, pitch 15360). This is drawn
-+		 * unconditionally, before any x28/ring test, so the screen of the same boot
-+		 * shows the highest checkpoint reached even when ramoops is unusable.
-+		 * Scratch: x16, x17, w27 (the same registers the ring marker below uses). */
-+		movz x16, #((0xF96C3000 + (\stage) * 0x78000) & 0xFFFF)
-+		movk x16, #(((0xF96C3000 + (\stage) * 0x78000) >> 16) & 0xFFFF), lsl #16
-+		movz w17, #0x00FF
-+		movk w17, #0xFFFF, lsl #16
-+		movz w27, #0xE000
-+		movk w27, #0x0001, lsl #16
-+990:
-+		str w17, [x16], #4
-+		subs w27, w27, #1
-+		b.ne 990b
-+		dsb sy
 +		cbz x28, 995f
 +		ldr w16, [x28]
 +		movz w17, #0x4244
@@ -55,6 +39,22 @@
 +		str w16, [x28, #8]
 +		dsb sy
 +995:
++		/* FRAMEBUFFER CHECKPOINT BAND: stage N paints a full-width magenta band at
++		 * rows 500 + N*32 of the beryl panel (0xF8F70000, pitch 15360). This is drawn
++		 * unconditionally, before any x28/ring test, so the screen of the same boot
++		 * shows the highest checkpoint reached even when ramoops is unusable.
++		 * Scratch: x16, x17, w27 (the same registers the ring marker below uses). */
++		movz x16, #((0xF96C3000 + (\stage) * 0x78000) & 0xFFFF)
++		movk x16, #(((0xF96C3000 + (\stage) * 0x78000) >> 16) & 0xFFFF), lsl #16
++		movz w17, #0x00FF
++		movk w17, #0xFFFF, lsl #16
++		movz w27, #0xE000
++		movk w27, #0x0001, lsl #16
++990:
++		str w17, [x16], #4
++		subs w27, w27, #1
++		b.ne 990b
++		dsb sy
 +		.endm
 +		mov x28, xzr
 +		/* Beryl-only pre-MMU breadcrumb. Preserve x0 (boot_args), use no
