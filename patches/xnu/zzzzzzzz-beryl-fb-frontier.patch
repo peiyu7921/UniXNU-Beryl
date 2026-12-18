@@ -72,11 +72,11 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -19,6 +19,24 @@
+@@ -19,6 +19,32 @@
  {
      unsigned long daif;
      __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3" : "=r" (daif) :: "memory");
-+    if (message[5] == ':' && message[6] == 'C') {
++    if (message[5] == ':' && (message[6] == 'C' || message[6] == 'V')) {
 +        const unsigned int tag = (unsigned int)message[7];
 +        unsigned int slot = 99U;
 +        if (tag >= '0' && tag <= '9') {
@@ -84,10 +84,18 @@
 +        } else if (tag >= 'A' && tag <= 'Z') {
 +            slot = tag - 'A' + 10U;
 +        }
-+        if (slot < 20U) {
-+            /* TEMP framebuffer band: equal to the XNU asm band grid, rows 2100 + slot*16. */
++        unsigned long row = 0;
++        if (message[6] == 'C' && slot < 20U) {
++            row = 2100UL + (unsigned long)slot * 16UL;
++        } else if (message[6] == 'V' && message[7] == 'M') {
++            row = 1920UL;           /* BERYL:VM final console unavailable */
++        } else if (message[6] == 'V' && slot < 14U) {
++            row = 1700UL + (unsigned long)slot * 16UL;
++        }
++        if (row != 0) {
++            /* TEMP framebuffer band (12 rows tall): Cxx -> 2100+slot*16, Vxx -> 1700+slot*16. */
 +            volatile unsigned int *band = (volatile unsigned int *)
-+                (0xF8F70000UL + (2100UL + (unsigned long)slot * 16UL) * 15360UL);
++                (0xF8F70000UL + row * 15360UL);
 +            for (unsigned int word = 0; word < 12U * 3840U; word++) {
 +                band[word] = 0xFFFF00FFU;
 +            }
