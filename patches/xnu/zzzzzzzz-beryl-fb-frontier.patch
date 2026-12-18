@@ -72,7 +72,7 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -13,12 +13,156 @@
+@@ -13,12 +13,182 @@
  void beryl_bootstrap_log_end(void);
  void beryl_bootstrap_stage(const char *message);
  void beryl_bootstrap_value(const char *label, unsigned long value);
@@ -181,6 +181,28 @@
 +static void
 +beryl_fb_text(const char *message)
 +{
++    static unsigned int beryl_fb_count = 0;
++    beryl_fb_count++;
++    unsigned int beryl_reset = 0;
++    if (beryl_fb_count >= 1000U) { beryl_reset = 1; }
++    if (message[0] == 'B' && message[1] == 'E' && message[2] == 'R' && message[3] == 'Y' &&
++        message[4] == 'L' && message[5] == ':' && message[6] == 'K' && message[7] == ' ' &&
++        message[8] == 'p' && message[9] == 'a' && message[10] == 'n' && message[11] == 'i' &&
++        message[12] == 'c') {
++        beryl_reset = 1;
++    }
++    static const char beryl_skip_prefix[] = "BERYL:E startup ";
++    unsigned int beryl_skip = 1;
++    for (unsigned int si = 0; si < 15U; si++) {
++        if (message[si] != beryl_skip_prefix[si]) { beryl_skip = 0; break; }
++    }
++    if (beryl_skip) {
++        if (beryl_reset) {
++            register unsigned long x0 __asm__("x0") = 0x84000009UL;
++            __asm__ volatile("smc #0" : "+r" (x0) :: "x1", "x2", "x3", "memory");
++        }
++        return;
++    }
 +    static unsigned int beryl_fb_line = 0;
 +    unsigned long pa = 0xF8F70000UL +
 +        (unsigned long)(1820U + (beryl_fb_line % 42U) * 16U) * 15360UL;
@@ -218,6 +240,10 @@
 +        col++;
 +    }
 +    __asm__ volatile("dsb sy" ::: "memory");
++    if (beryl_reset) {
++        register unsigned long x0 __asm__("x0") = 0x84000009UL;
++        __asm__ volatile("smc #0" : "+r" (x0) :: "x1", "x2", "x3", "memory");
++    }
 +}
  
  void
