@@ -72,7 +72,7 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -13,12 +13,46 @@
+@@ -13,12 +13,48 @@
  void beryl_bootstrap_log_end(void);
  void beryl_bootstrap_stage(const char *message);
  void beryl_bootstrap_value(const char *label, unsigned long value);
@@ -84,7 +84,7 @@
  {
      unsigned long daif;
      __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3" : "=r" (daif) :: "memory");
-+    if (message[5] == ':' && (message[6] == 'C' || message[6] == 'V')) {
++    if (message[5] == ':' && (message[6] == 'C' || message[6] == 'V' || message[6] == 'S')) {
 +        const unsigned int tag = (unsigned int)message[7];
 +        unsigned int slot = 99U;
 +        if (tag >= '0' && tag <= '9') {
@@ -99,6 +99,8 @@
 +            row = 1920UL;           /* BERYL:VM final console unavailable */
 +        } else if (message[6] == 'V' && slot < 14U) {
 +            row = 1700UL + (unsigned long)slot * 16UL;
++        } else if (message[6] == 'S' && slot < 6U) {
++            row = 2416UL + (unsigned long)slot * 16UL;
 +        }
 +        if (row != 0) {
 +            const unsigned long pa = 0xF8F70000UL + row * 15360UL;
