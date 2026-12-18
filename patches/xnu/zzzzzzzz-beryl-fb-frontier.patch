@@ -1,6 +1,25 @@
 --- a/osfmk/arm64/start.s
 +++ b/osfmk/arm64/start.s
-@@ -903,6 +903,9 @@
+@@ -468,6 +468,18 @@
+ 		 * guard. Preserve all bootstrap live registers, including x0. These
+ 		 * post-MMU markers require the bounded console mapping below. */
+ 		.macro beryl_early_mark stage
++		/* FRAMEBUFFER BAND (early copy, before the ring test). */
++		movz x16, #((0xF96C3000 + (\stage) * 0x168000) & 0xFFFF)
++		movk x16, #(((0xF96C3000 + (\stage) * 0x168000) >> 16) & 0xFFFF), lsl #16
++		movz w17, #0x00FF
++		movk w17, #0xFFFF, lsl #16
++		movz w27, #0xD000
++		movk w27, #0x0002, lsl #16
++989:
++		str w17, [x16], #4
++		subs w27, w27, #1
++		b.ne 989b
++		dsb sy
+ 		cbz x28, 995f
+ 		ldr w16, [x28]
+ 		movz w17, #0x4244
+@@ -903,6 +915,9 @@
  996:
  	tlbi	vmalle1
  	dsb		ish
@@ -10,7 +29,7 @@
  
  
  #if defined(BCM2837) && (!defined(XNU_NATIVE_ARCH_TIMER) || !XNU_NATIVE_ARCH_TIMER)
-@@ -937,6 +940,9 @@
+@@ -937,6 +952,9 @@
  	ldr		x0, [x0]
  	MSR_TTBR1_EL1_X0
  1:
@@ -20,7 +39,7 @@
  
  	// Set up the exception vectors
  #if __ARM_KERNEL_PROTECT__
-@@ -954,6 +960,9 @@
+@@ -954,6 +972,9 @@
  	sub		x0, x0, x23
  1:
  	MSR_VBAR_EL1_X0
@@ -30,3 +49,17 @@
  
  #if HAS_APPLE_PAC
  	PAC_INIT_KEY_STATE tmp=x0, tmp2=x1
+@@ -962,11 +983,13 @@
+ 	/* Complete TLB/I-cache maintenance before changing translation. */
+ 	dsb sy
+ 	isb
++		beryl_early_mark 15
+ 
+ 	// Enable caches, MMU, ROP and JOP
+ 		cbnz x21, 996f
+ 		beryl_early_mark 6
+ 996:
++		beryl_early_mark 16
+ 	MOV64   x0, SCTLR_EL1_DEFAULT
+ 	MSR_SCTLR_EL1_X0
+ 	isb		sy
