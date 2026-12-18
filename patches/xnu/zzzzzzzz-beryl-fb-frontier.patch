@@ -1,0 +1,32 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -891,6 +891,9 @@
+ 996:
+ 	tlbi	vmalle1
+ 	dsb		ish
++		cbnz x21, 996f
++		beryl_early_mark 10
++996:
+ 
+ 
+ #if defined(BCM2837)
+@@ -925,6 +928,9 @@
+ 	ldr		x0, [x0]
+ 	MSR_TTBR1_EL1_X0
+ 1:
++		cbnz x21, 996f
++		beryl_early_mark 11
++996:
+ 
+ 	// Set up the exception vectors
+ #if __ARM_KERNEL_PROTECT__
+@@ -942,6 +948,9 @@
+ 	sub		x0, x0, x23
+ 1:
+ 	MSR_VBAR_EL1_X0
++		cbnz x21, 996f
++		beryl_early_mark 12
++996:
+ 
+ #if HAS_APPLE_PAC
+ 	PAC_INIT_KEY_STATE tmp=x0, tmp2=x1
