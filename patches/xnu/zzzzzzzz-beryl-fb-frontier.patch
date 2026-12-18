@@ -99,7 +99,7 @@
 +            row = 1920UL;           /* BERYL:VM final console unavailable */
 +        } else if (message[6] == 'V' && slot < 14U) {
 +            row = 1700UL + (unsigned long)slot * 16UL;
-+        } else if (message[6] == 'S' && slot < 6U) {
++        } else if (message[6] == 'S' && slot < 9U) {
 +            row = 2416UL + (unsigned long)slot * 16UL;
 +        }
 +        if (row != 0) {
@@ -170,3 +170,46 @@
  
  	flush_mmu_tlb();
  	beryl_bootstrap_log("BERYL:V9 TTBR0 removed; TLB flushed\n");
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -461,6 +461,9 @@
+ 
+ 	kernel_bootstrap_log("vm_mem_bootstrap");
+ 	vm_mem_bootstrap();
++#if defined(__arm64__)
++	beryl_bootstrap_log("BERYL:S5 vm_mem_bootstrap returned\n");
++#endif
+ 
+ 	machine_info.memory_size = (uint32_t)mem_size;
+ #if XNU_TARGET_OS_OSX
+@@ -505,6 +508,9 @@
+ 
+ 	kernel_bootstrap_log("console_init");
+ 	console_init();
++#if defined(__arm64__)
++	beryl_bootstrap_log("BERYL:S6 console_init returned\n");
++#endif
+ 
+ 	kernel_bootstrap_log("stackshot_init");
+ 	stackshot_init();
+@@ -531,6 +537,9 @@
+ 
+ 	kernel_bootstrap_log("machine_init");
+ 	machine_init();
++#if defined(__arm64__)
++	beryl_bootstrap_log("BERYL:S7 machine_init returned\n");
++#endif
+ 
+ 	kernel_bootstrap_log("thread_machine_init_template");
+ 	thread_machine_init_template();
+@@ -601,6 +610,10 @@
+ 		panic("kernel_bootstrap: result = %08X", result);
+ 	}
+ 
++#if defined(__arm64__)
++	beryl_bootstrap_log("BERYL:S8 kernel thread created\n");
++#endif
++
+ 	/* TODO: do a proper thread_start() (without the thread_setrun()) */
+ 	thread->state = TH_RUN;
+ 	thread->last_made_runnable_time = mach_absolute_time();
