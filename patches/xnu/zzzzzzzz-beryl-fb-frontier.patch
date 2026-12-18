@@ -1,6 +1,6 @@
 --- a/osfmk/arm64/start.s
 +++ b/osfmk/arm64/start.s
-@@ -891,6 +891,9 @@
+@@ -903,6 +903,9 @@
  996:
  	tlbi	vmalle1
  	dsb		ish
@@ -9,8 +9,8 @@
 +996:
  
  
- #if defined(BCM2837)
-@@ -925,6 +928,9 @@
+ #if defined(BCM2837) && (!defined(XNU_NATIVE_ARCH_TIMER) || !XNU_NATIVE_ARCH_TIMER)
+@@ -937,6 +940,9 @@
  	ldr		x0, [x0]
  	MSR_TTBR1_EL1_X0
  1:
@@ -20,7 +20,7 @@
  
  	// Set up the exception vectors
  #if __ARM_KERNEL_PROTECT__
-@@ -942,6 +948,9 @@
+@@ -954,6 +960,9 @@
  	sub		x0, x0, x23
  1:
  	MSR_VBAR_EL1_X0
