@@ -181,7 +181,7 @@
 +static void
 +beryl_fb_text(const char *message)
 +{
-+    static unsigned int beryl_fb_count = 0;
++    static unsigned int beryl_fb_count = 0; return; /* TEMP: framebuffer text redraw disabled for the 31s watchdog budget; ring + ramoops mirror only. */
 +    beryl_fb_count++;
 +    unsigned int beryl_reset = 0;
 +    if (beryl_fb_count >= 1000U) { beryl_reset = 1; }
