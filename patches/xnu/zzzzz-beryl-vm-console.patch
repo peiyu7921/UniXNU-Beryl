@@ -87,7 +87,7 @@
 +static vm_offset_t
 +beryl_console_map_final(void)
 +{
-+	if (!beryl_bootstrap_console) {
++	if (1) { /* TEMP: skip the manual TTBR1 block map; the console alias is taken from the slid physmap below. */
 +		return 0;
 +	}
 +#if !defined(__ARM_16K_PG__) && !XNU_MONITOR && !__ARM_KERNEL_PROTECT__
@@ -188,7 +188,7 @@
  	arm_vm_physmap_init(args);
  	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
 +	/* The new TTBR1 is live; leave the identity alias before TTBR0 teardown. */
-+	beryl_bootstrap_console = beryl_final_console;
++	beryl_bootstrap_console = phystokv(0xAEC0F000UL);
 +	__asm__ volatile("dsb sy" ::: "memory");
 +	beryl_bootstrap_log("BERYL:V8 final TTBR1 console live\n");
  
