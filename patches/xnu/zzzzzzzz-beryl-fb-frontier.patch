@@ -72,7 +72,7 @@
  	isb		sy
 --- a/osfmk/arm64/beryl_bootstrap_log.c
 +++ b/osfmk/arm64/beryl_bootstrap_log.c
-@@ -13,12 +13,221 @@
+@@ -13,12 +13,241 @@
  void beryl_bootstrap_log_end(void);
  void beryl_bootstrap_stage(const char *message);
  void beryl_bootstrap_value(const char *label, unsigned long value);
@@ -247,6 +247,7 @@
 +}
 +
 +static unsigned int beryl_diag_mirrored = 0;
++static unsigned int beryl_diag_calls = 0;
  
  void
  beryl_bootstrap_log(const char *message)
@@ -254,12 +255,16 @@
      unsigned long daif;
      __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3" : "=r" (daif) :: "memory");
 +    beryl_fb_text(message);
-+    /* TEMP: per-call visible ring sink state: A=base-zero B=header-rejected C=ring-ok D=mirror-ran. */
++    /* TEMP: per-call visible ring sink state + call counter:
++     * A=base-zero B=header-rejected C=ring-ok D=mirror-ran, then the call number. */
 +    {
-+        char zline[12];
++        char zline[24];
++        char tmp[10];
++        unsigned int v, t, n;
++        beryl_diag_calls++;
 +        zline[0] = 'B'; zline[1] = 'E'; zline[2] = 'R'; zline[3] = 'Y'; zline[4] = 'L';
 +        zline[5] = ':'; zline[6] = 'Z'; zline[7] = ' ';
-+        zline[9] = '\n'; zline[10] = 0;
++        zline[9] = ' ';
 +        if (beryl_bootstrap_console == 0UL) {
 +            zline[8] = 'A';
 +        } else {
@@ -272,6 +277,21 @@
 +                zline[8] = 'C';
 +            }
 +        }
++        v = beryl_diag_calls;
++        n = 10;
++        t = 0;
++        while (v != 0U) {
++            tmp[t++] = (char)('0' + (v % 10U));
++            v /= 10U;
++        }
++        if (t == 0U) {
++            zline[n++] = '0';
++        }
++        while (t != 0U) {
++            zline[n++] = tmp[--t];
++        }
++        zline[n++] = '\n';
++        zline[n] = 0;
 +        beryl_fb_text(zline);
 +    }
 +    /*
@@ -294,7 +314,7 @@
      const unsigned long base = beryl_bootstrap_console;
      if (!base) {
          goto out;
-@@ -45,6 +254,39 @@
+@@ -45,6 +274,39 @@
      header[1] = start + length;
      header[2] = start + length;
      __asm__ volatile("dsb sy" ::: "memory");
