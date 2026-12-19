@@ -76,7 +76,7 @@
  
 +extern volatile unsigned long beryl_bootstrap_console;
 +extern void beryl_bootstrap_log(const char *message);
-+extern void beryl_bootstrap_log_end(void);
++extern void beryl_bootstrap_log_end(void); extern void beryl_bootstrap_value(const char *label, unsigned long value);
 +
 +/* BERYL_FINAL_CONSOLE_MAP_BEGIN
 + * Reserve two empty 4 KiB-granule L2 blocks in the low-globals/kernel gap.
@@ -183,12 +183,12 @@
  	arm_set_user_tbi();
  
 +	beryl_bootstrap_log("BERYL:V6 final tables ready\n");
-+	beryl_final_console = beryl_console_map_final();
++	beryl_final_console = beryl_console_map_final(); beryl_bootstrap_value("gPhysBase", (unsigned long)gPhysBase); beryl_bootstrap_value("gVirtBase", (unsigned long)gVirtBase); beryl_bootstrap_value("real_phys_size", (unsigned long)real_phys_size); beryl_bootstrap_value("real_avail_end", (unsigned long)real_avail_end); beryl_bootstrap_value("physmap_base", (unsigned long)physmap_base); beryl_bootstrap_value("physmap_end", (unsigned long)physmap_end);
 +	beryl_bootstrap_log("BERYL:V7 entering physmap initialization\n");
  	arm_vm_physmap_init(args);
  	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
 +	/* The new TTBR1 is live; leave the identity alias before TTBR0 teardown. */
-+	beryl_bootstrap_console = phystokv(0xAEC0F000UL);
++	beryl_final_console = phystokv(0xAEC0F000UL); beryl_bootstrap_value("phystokv ring", (unsigned long)beryl_final_console); beryl_bootstrap_console = beryl_final_console;
 +	__asm__ volatile("dsb sy" ::: "memory");
 +	beryl_bootstrap_log("BERYL:V8 final TTBR1 console live\n");
  
